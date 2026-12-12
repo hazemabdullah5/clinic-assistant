@@ -13,7 +13,9 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from agent import approval_command, build_agent, last_reply, pending_approval  # noqa: E402
+from agent import (  # noqa: E402
+    approval_command, build_agent, friendly_error, last_reply, pending_approval,
+)
 from llm import describe_model  # noqa: E402
 from quick_replies import quick_reply  # noqa: E402
 
@@ -37,6 +39,15 @@ if "thread_id" not in st.session_state:
 
 agent = get_agent()
 config = {"configurable": {"thread_id": st.session_state.thread_id}}
+
+
+def run(payload):
+    """Call the agent; on errors (e.g. quota exceeded) show a friendly message instead of crashing."""
+    try:
+        handle(agent.invoke(payload, config))
+    except Exception as e:
+        st.session_state.pending = None
+        st.session_state.history.append(("assistant", friendly_error(e)))
 
 
 def handle(result):
@@ -89,11 +100,11 @@ if st.session_state.pending:
         c1, c2 = st.columns(2)
         if c1.button("✅ Confirm / تأكيد", use_container_width=True):
             with st.spinner("Booking..."):
-                handle(agent.invoke(approval_command(True), config))
+                run(approval_command(True))
             st.rerun()
         if c2.button("❌ Cancel / إلغاء", use_container_width=True):
             with st.spinner("..."):
-                handle(agent.invoke(approval_command(False), config))
+                run(approval_command(False))
             st.rerun()
 
 prompt = st.chat_input(
@@ -109,5 +120,5 @@ if prompt:
     else:
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
-                handle(agent.invoke({"messages": [{"role": "user", "content": prompt}]}, config))
+                run({"messages": [{"role": "user", "content": prompt}]})
     st.rerun()

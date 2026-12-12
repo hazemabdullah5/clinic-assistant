@@ -5,22 +5,45 @@ Chat in the terminal:
     python src/agent.py
 """
 
+import os
 import sys
+import time
 import uuid
+from functools import lru_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langchain.agents.middleware import HumanInTheLoopMiddleware, ModelRequest, dynamic_prompt
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
+from embeddings import get_model as get_embedding_model
 from llm import describe_model, get_model
+from quick_replies import quick_reply
+from retriever import get_collection, retrieve
 from tools import TOOLS
+
+
+# AUTO_RETRIEVE=true (default): the app searches the documents for every message and
+# gives the results to the LLM upfront, so simple questions need ONE LLM call instead
+# of two. Set AUTO_RETRIEVE=false in .env to compare with the pure tool-calling agent.
+AUTO_RETRIEVE = os.getenv("AUTO_RETRIEVE", "true").lower() == "true"
+
+FACTS_RULE_TOOL = """- For any question about the clinic, call search_clinic_info first. Answer ONLY from
+  what it returns. Never use outside knowledge about the clinic."""
+
+FACTS_RULE_AUTO = """- Clinic documents relevant to the patient's latest message are provided at the end
+  of these instructions under RETRIEVED DOCUMENTS. If they answer the question, answer
+  directly from them without calling any tool.
+- If they don't cover the question (e.g. a follow-up about something else), call
+  search_clinic_info with a better query. Never use outside knowledge about the clinic.
+- Answer ONLY from the documents."""
 
 
 def system_prompt() -> str:
     now = datetime.now(ZoneInfo("Asia/Dubai"))
+    facts_rule = FACTS_RULE_AUTO if AUTO_RETRIEVE else FACTS_RULE_TOOL
     return f"""You are the virtual assistant of Ghaf Grove Family Clinic in Abu Dhabi.
 Today is {now:%A %d %B %Y}, {now:%H:%M} (UAE time).
 
@@ -29,8 +52,7 @@ LANGUAGE
 - Keep answers short, friendly and clear.
 
 FACTS AND CITATIONS
-- For any question about the clinic, call search_clinic_info first. Answer ONLY from
-  what it returns. Never use outside knowledge about the clinic.
+{facts_rule}
 - End factual answers with the sources you used, e.g. (Source: EN-05 Fasting tests).
 - If the results do not contain the answer, say you don't have that information and
   offer to connect the patient with the team (handoff_to_human). Never guess.
@@ -53,12 +75,44 @@ BOOKING
 """
 
 
+def warm_up() -> None:
+    """Load the embedding model and database now, so the first question isn't slow."""
+    get_embedding_model()
+    get_collection()
+    from quick_replies import ROUTER_ENABLED
+    if ROUTER_ENABLED:
+        from router import warm_up as warm_router
+        warm_router()  # embed the router's example phrases once at startup
+
+
+@lru_cache(maxsize=256)
+def _retrieved_block(question: str) -> str:
+    # Cached so the search runs once per message, not on every LLM step.
+    hits = retrieve(question, k=4)
+    return "\n\n---\n\n".join(
+        f"[{h['doc_id']}: {h['section']}] (from '{h['title']}')\n{h['text']}" for h in hits
+    )
+
+
+@dynamic_prompt
+def prompt_with_documents(request: ModelRequest) -> str:
+    """Builds the system prompt for each LLM call, adding documents for the latest message."""
+    latest = next(
+        (m.text for m in reversed(request.state["messages"]) if m.type == "human"), ""
+    )
+    if not latest:
+        return system_prompt()
+    return f"{system_prompt()}\n\nRETRIEVED DOCUMENTS\n\n{_retrieved_block(latest)}"
+
+
 def build_agent(checkpointer=None):
+    warm_up()
+    middleware = [prompt_with_documents] if AUTO_RETRIEVE else []
     return create_agent(
         model=get_model(),
         tools=TOOLS,
-        system_prompt=system_prompt(),
-        middleware=[
+        system_prompt=None if AUTO_RETRIEVE else system_prompt(),
+        middleware=middleware + [
             # Pause before booking so a human (the patient) must approve it.
             HumanInTheLoopMiddleware(
                 interrupt_on={"book_appointment": {"allowed_decisions": ["approve", "reject"]}},
@@ -83,6 +137,24 @@ def approval_command(approved: bool) -> Command:
     return Command(resume={"decisions": [decision]})
 
 
+BUSY_MESSAGE = (
+    "Sorry, the assistant is busy right now. Please try again in a moment, or call us on "
+    "+971 2 555 0140. In an emergency, call 998.\n\n"
+    "عذرًا، المساعد مشغول حاليًا. يرجى المحاولة بعد قليل أو الاتصال بنا على 0140 555 2 971+. "
+    "وفي حالات الطوارئ اتصل بالرقم 998."
+)
+
+
+def friendly_error(error: Exception) -> str:
+    """Turn LLM errors into a message for the patient (the details go to the console)."""
+    text = str(error)
+    if "429" in text or "RESOURCE_EXHAUSTED" in text or "quota" in text.lower():
+        print(f"[LLM quota/rate limit] {text[:300]}")
+    else:
+        print(f"[LLM error] {type(error).__name__}: {text[:300]}")
+    return BUSY_MESSAGE
+
+
 def last_reply(result) -> str:
     return result["messages"][-1].text
 
@@ -92,7 +164,8 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     agent = build_agent()
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    print(f"Ghaf Grove Clinic assistant ({describe_model()}). Type 'exit' to quit.\n")
+    mode = "auto-retrieval" if AUTO_RETRIEVE else "tool-only"
+    print(f"Ghaf Grove Clinic assistant ({describe_model()}, {mode}). Type 'exit' to quit.\n")
 
     while True:
         text = input("You: ").strip()
@@ -100,16 +173,31 @@ def main() -> None:
             break
         if not text:
             continue
-        result = agent.invoke({"messages": [{"role": "user", "content": text}]}, config)
+        # Fast path: greetings, thanks and goodbyes need no LLM.
+        if (fixed := quick_reply(text)):
+            print(f"\nAssistant: {fixed}\n  [instant | LLM calls: 0]\n")
+            continue
 
-        while (action := pending_approval(result)):
-            a = action["args"]
-            print(f"\n[Approval needed] Book {a.get('slot_id')} for {a.get('patient_name')} "
-                  f"({a.get('phone')}), reason: {a.get('reason')}")
-            ok = input("Approve? (y/n): ").strip().lower().startswith("y")
-            result = agent.invoke(approval_command(ok), config)
+        start = time.perf_counter()
+        before = len(agent.get_state(config).values.get("messages", []))
+        try:
+            result = agent.invoke({"messages": [{"role": "user", "content": text}]}, config)
 
-        print(f"\nAssistant: {last_reply(result)}\n")
+            while (action := pending_approval(result)):
+                a = action["args"]
+                print(f"\n[Approval needed] Book {a.get('slot_id')} for {a.get('patient_name')} "
+                      f"({a.get('phone')}), reason: {a.get('reason')}")
+                ok = input("Approve? (y/n): ").strip().lower().startswith("y")
+                result = agent.invoke(approval_command(ok), config)
+        except Exception as e:  # e.g. quota exceeded, network error
+            print(f"\nAssistant: {friendly_error(e)}\n")
+            continue
+
+        new = result["messages"][before:]
+        tools_used = [tc["name"] for m in new for tc in getattr(m, "tool_calls", [])]
+        print(f"\nAssistant: {last_reply(result)}")
+        print(f"  [{time.perf_counter() - start:.1f}s | LLM calls: "
+              f"{sum(1 for m in new if m.type == 'ai')} | tools: {', '.join(tools_used) or 'none'}]\n")
 
 
 if __name__ == "__main__":

@@ -39,3 +39,10 @@ def embed_query(text: str) -> list[float]:
     if _needs_e5_prefix():
         text = f"query: {text}"
     return get_model().encode([text], normalize_embeddings=True)[0].tolist()
+
+
+def embed_queries(texts: list[str]):
+    """Embed many short messages at once (used by the intent router). Returns a numpy array."""
+    if _needs_e5_prefix():
+        texts = [f"query: {t}" for t in texts]
+    return get_model().encode(texts, normalize_embeddings=True)

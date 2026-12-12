@@ -26,7 +26,16 @@ def get_model():
 
     if provider == "gemini":
         return init_chat_model(
-            model or DEFAULT_GEMINI_MODEL, model_provider="google_genai", temperature=0
+            model or DEFAULT_GEMINI_MODEL,
+            model_provider="google_genai",
+            temperature=0,
+            # Gemini "thinks" before answering. A clinic FAQ doesn't need deep
+            # reasoning, so low thinking is much faster. Options: minimal, low,
+            # medium, high. Set GEMINI_THINKING_LEVEL in .env to change it.
+            thinking_config={"thinking_level": os.getenv("GEMINI_THINKING_LEVEL", "low")},
+            # Fail fast instead of silently retrying for minutes on quota errors.
+            max_retries=2,
+            timeout=60,
         )
 
     if provider == "azure":
