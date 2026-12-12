@@ -5,25 +5,45 @@ Chat in the terminal:
     python src/agent.py
 """
 
+import os
 import sys
 import time
 import uuid
+from functools import lru_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langchain.agents.middleware import HumanInTheLoopMiddleware, ModelRequest, dynamic_prompt
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from embeddings import get_model as get_embedding_model
 from llm import describe_model, get_model
-from retriever import get_collection
+from quick_replies import quick_reply
+from retriever import get_collection, retrieve
 from tools import TOOLS
+
+
+# AUTO_RETRIEVE=true (default): the app searches the documents for every message and
+# gives the results to the LLM upfront, so simple questions need ONE LLM call instead
+# of two. Set AUTO_RETRIEVE=false in .env to compare with the pure tool-calling agent.
+AUTO_RETRIEVE = os.getenv("AUTO_RETRIEVE", "true").lower() == "true"
+
+FACTS_RULE_TOOL = """- For any question about the clinic, call search_clinic_info first. Answer ONLY from
+  what it returns. Never use outside knowledge about the clinic."""
+
+FACTS_RULE_AUTO = """- Clinic documents relevant to the patient's latest message are provided at the end
+  of these instructions under RETRIEVED DOCUMENTS. If they answer the question, answer
+  directly from them without calling any tool.
+- If they don't cover the question (e.g. a follow-up about something else), call
+  search_clinic_info with a better query. Never use outside knowledge about the clinic.
+- Answer ONLY from the documents."""
 
 
 def system_prompt() -> str:
     now = datetime.now(ZoneInfo("Asia/Dubai"))
+    facts_rule = FACTS_RULE_AUTO if AUTO_RETRIEVE else FACTS_RULE_TOOL
     return f"""You are the virtual assistant of Ghaf Grove Family Clinic in Abu Dhabi.
 Today is {now:%A %d %B %Y}, {now:%H:%M} (UAE time).
 
@@ -32,8 +52,7 @@ LANGUAGE
 - Keep answers short, friendly and clear.
 
 FACTS AND CITATIONS
-- For any question about the clinic, call search_clinic_info first. Answer ONLY from
-  what it returns. Never use outside knowledge about the clinic.
+{facts_rule}
 - End factual answers with the sources you used, e.g. (Source: EN-05 Fasting tests).
 - If the results do not contain the answer, say you don't have that information and
   offer to connect the patient with the team (handoff_to_human). Never guess.
@@ -62,13 +81,34 @@ def warm_up() -> None:
     get_collection()
 
 
+@lru_cache(maxsize=256)
+def _retrieved_block(question: str) -> str:
+    # Cached so the search runs once per message, not on every LLM step.
+    hits = retrieve(question, k=4)
+    return "\n\n---\n\n".join(
+        f"[{h['doc_id']}: {h['section']}] (from '{h['title']}')\n{h['text']}" for h in hits
+    )
+
+
+@dynamic_prompt
+def prompt_with_documents(request: ModelRequest) -> str:
+    """Builds the system prompt for each LLM call, adding documents for the latest message."""
+    latest = next(
+        (m.text for m in reversed(request.state["messages"]) if m.type == "human"), ""
+    )
+    if not latest:
+        return system_prompt()
+    return f"{system_prompt()}\n\nRETRIEVED DOCUMENTS\n\n{_retrieved_block(latest)}"
+
+
 def build_agent(checkpointer=None):
     warm_up()
+    middleware = [prompt_with_documents] if AUTO_RETRIEVE else []
     return create_agent(
         model=get_model(),
         tools=TOOLS,
-        system_prompt=system_prompt(),
-        middleware=[
+        system_prompt=None if AUTO_RETRIEVE else system_prompt(),
+        middleware=middleware + [
             # Pause before booking so a human (the patient) must approve it.
             HumanInTheLoopMiddleware(
                 interrupt_on={"book_appointment": {"allowed_decisions": ["approve", "reject"]}},
@@ -102,7 +142,8 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     agent = build_agent()
     config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    print(f"Ghaf Grove Clinic assistant ({describe_model()}). Type 'exit' to quit.\n")
+    mode = "auto-retrieval" if AUTO_RETRIEVE else "tool-only"
+    print(f"Ghaf Grove Clinic assistant ({describe_model()}, {mode}). Type 'exit' to quit.\n")
 
     while True:
         text = input("You: ").strip()
@@ -110,6 +151,11 @@ def main() -> None:
             break
         if not text:
             continue
+        # Fast path: greetings, thanks and goodbyes need no LLM.
+        if (fixed := quick_reply(text)):
+            print(f"\nAssistant: {fixed}\n  [instant | LLM calls: 0]\n")
+            continue
+
         start = time.perf_counter()
         before = len(agent.get_state(config).values.get("messages", []))
         result = agent.invoke({"messages": [{"role": "user", "content": text}]}, config)

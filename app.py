@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from agent import approval_command, build_agent, last_reply, pending_approval  # noqa: E402
 from llm import describe_model  # noqa: E402
+from quick_replies import quick_reply  # noqa: E402
 
 st.set_page_config(page_title="Ghaf Grove Clinic Assistant", page_icon="🌿")
 
@@ -103,7 +104,10 @@ if prompt:
     st.session_state.history.append(("user", prompt))
     with st.chat_message("user"):
         st.markdown(prompt)
-    with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
-            handle(agent.invoke({"messages": [{"role": "user", "content": prompt}]}, config))
+    if (fixed := quick_reply(prompt)):  # greetings/thanks/bye: instant, no LLM
+        st.session_state.history.append(("assistant", fixed))
+    else:
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                handle(agent.invoke({"messages": [{"role": "user", "content": prompt}]}, config))
     st.rerun()
