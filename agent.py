@@ -79,6 +79,10 @@ def warm_up() -> None:
     """Load the embedding model and database now, so the first question isn't slow."""
     get_embedding_model()
     get_collection()
+    from quick_replies import ROUTER_ENABLED
+    if ROUTER_ENABLED:
+        from router import warm_up as warm_router
+        warm_router()  # embed the router's example phrases once at startup
 
 
 @lru_cache(maxsize=256)

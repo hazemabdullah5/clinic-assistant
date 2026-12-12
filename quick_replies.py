@@ -6,9 +6,14 @@ Only matches when the WHOLE message is small talk, so "Hi" gets an instant reply
 are never answered here: they must always come from the documents.
 """
 
+import os
 import re
 
 from load_docs import normalize_arabic
+
+# Second layer: meaning-based router (handles typos, new phrasings, off-topic).
+# Set ROUTER_ENABLED=false in .env to use only the exact patterns below.
+ROUTER_ENABLED = os.getenv("ROUTER_ENABLED", "true").lower() == "true"
 
 # Normalized forms (Arabic is normalized before matching, so أهلا / اهلاً both match).
 _GREETINGS_EN = r"(hi+|hello+|hey+|good (morning|afternoon|evening)|salam|assalamu? ?alaikum)"
@@ -63,12 +68,19 @@ def _clean(text: str) -> str:
 
 
 def quick_reply(message: str) -> str | None:
-    """Return a fixed reply if the message is only small talk, otherwise None."""
+    """Return a fixed reply for small talk / off-topic messages, otherwise None.
+    Layer 1: exact patterns (instant). Layer 2: meaning-based router (router.py)."""
     text = _clean(message)
-    if not text or len(text) > 40:  # long messages are never just small talk
-        return None
-    for kind, lang, pattern in _PATTERNS:
-        # Allow combos like "hi there", "thanks a lot", "مرحبا يا" — but nothing else.
-        if re.fullmatch(rf"{pattern}( (there|a lot|again|all|today|يا|لك|كثير|اليوم))?", text):
-            return REPLIES[kind][lang]
+    if len(text) > 40:  # layer 1 (exact patterns) only for short messages
+        text = ""
+    if text:
+        for kind, lang, pattern in _PATTERNS:
+            # Allow combos like "hi there", "thanks a lot", "مرحبا يا" — but nothing else.
+            if re.fullmatch(rf"{pattern}( (there|a lot|again|all|today|يا|لك|كثير|اليوم))?", text):
+                return REPLIES[kind][lang]
+
+    # Layer 2: no exact match -> classify by meaning (about 20-50 ms, no LLM).
+    if ROUTER_ENABLED:
+        from router import route
+        return route(message)
     return None
