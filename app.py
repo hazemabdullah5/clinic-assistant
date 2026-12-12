@@ -1,0 +1,109 @@
+"""
+Chat interface for the clinic agent.
+
+Run from the project folder:
+    streamlit run app.py
+"""
+
+import sys
+import uuid
+from pathlib import Path
+
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+
+from agent import approval_command, build_agent, last_reply, pending_approval  # noqa: E402
+from llm import describe_model  # noqa: E402
+
+st.set_page_config(page_title="Ghaf Grove Clinic Assistant", page_icon="🌿")
+
+
+@st.cache_resource(show_spinner="Loading the assistant...")
+def get_agent():
+    # One agent for the whole app; each browser session has its own thread_id.
+    return build_agent()
+
+
+def new_conversation():
+    st.session_state.thread_id = str(uuid.uuid4())
+    st.session_state.history = []
+    st.session_state.pending = None
+
+
+if "thread_id" not in st.session_state:
+    new_conversation()
+
+agent = get_agent()
+config = {"configurable": {"thread_id": st.session_state.thread_id}}
+
+
+def handle(result):
+    """Store the agent's reply, or the booking waiting for approval."""
+    action = pending_approval(result)
+    if action:
+        st.session_state.pending = action
+    else:
+        st.session_state.pending = None
+        st.session_state.history.append(("assistant", last_reply(result)))
+
+
+# ---- Sidebar -------------------------------------------------------------
+with st.sidebar:
+    st.header("Ghaf Grove Clinic")
+    st.caption("Portfolio demo · fictional clinic")
+    st.caption(f"Model: {describe_model()}")
+    if st.button("New conversation"):
+        new_conversation()
+        st.rerun()
+    st.markdown("**Try asking:**")
+    examples = [
+        "What are your opening hours on Friday?",
+        "How long should I fast before a cholesterol test?",
+        "I'd like a dermatology appointment next week",
+        "هل تقبلون تأمين فالكون؟",
+        "أريد موعدًا لطفلي في طب الأطفال",
+    ]
+    for ex in examples:
+        if st.button(ex, use_container_width=True):
+            st.session_state.queued = ex
+            st.rerun()
+
+# ---- Chat ------------------------------------------------------------------
+st.title("🌿 Clinic Assistant · المساعد الافتراضي")
+
+for role, text in st.session_state.history:
+    with st.chat_message(role):
+        st.markdown(text)
+
+# Booking approval box
+if st.session_state.pending:
+    a = st.session_state.pending["args"]
+    with st.chat_message("assistant"):
+        st.info(
+            f"**Please confirm this booking / يرجى تأكيد الحجز**\n\n"
+            f"- Slot: `{a.get('slot_id')}`\n- Name: {a.get('patient_name')}\n"
+            f"- Phone: {a.get('phone')}\n- Reason: {a.get('reason')}"
+        )
+        c1, c2 = st.columns(2)
+        if c1.button("✅ Confirm / تأكيد", use_container_width=True):
+            with st.spinner("Booking..."):
+                handle(agent.invoke(approval_command(True), config))
+            st.rerun()
+        if c2.button("❌ Cancel / إلغاء", use_container_width=True):
+            with st.spinner("..."):
+                handle(agent.invoke(approval_command(False), config))
+            st.rerun()
+
+prompt = st.chat_input(
+    "Ask a question… / اكتب سؤالك…", disabled=bool(st.session_state.pending)
+) or st.session_state.pop("queued", None)
+
+if prompt:
+    st.session_state.history.append(("user", prompt))
+    with st.chat_message("user"):
+        st.markdown(prompt)
+    with st.chat_message("assistant"):
+        with st.spinner("Thinking..."):
+            handle(agent.invoke({"messages": [{"role": "user", "content": prompt}]}, config))
+    st.rerun()
