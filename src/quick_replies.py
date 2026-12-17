@@ -16,11 +16,11 @@ from load_docs import normalize_arabic
 ROUTER_ENABLED = os.getenv("ROUTER_ENABLED", "true").lower() == "true"
 
 # Normalized forms (Arabic is normalized before matching, so أهلا / اهلاً both match).
-_GREETINGS_EN = r"(hi+|hello+|hey+|good (morning|afternoon|evening)|salam|assalamu? ?alaikum)"
+_GREETINGS_EN = r"(hi+|hel+o+|helo|hey+|marhaba|ahlan|good (morning|afternoon|evening)|salam|assalamu? ?alaikum)"
 _GREETINGS_AR = r"(مرحبا|اهلا|اهلا وسهلا|السلام عليكم|سلام|صباح الخير|مساء الخير|هلا)"
-_HOW_EN = r"(how are (you|u)( doing| today)?|how r u|how'?s it going|how do you do|what'?s up|wassup)"
+_HOW_EN = r"(how are (you|u|yo)( doing| today)?|how r u|kifak|kifik|kefak|keefak|shlonak|shlonik|shlounak|how'?s it going|how do you do|what'?s up|wassup)"
 _HOW_AR = r"(كيف حالك|كيف الحال|كيفك|كيف انت|شلونك|شخبارك|علومك|اخبارك|ايش اخبارك|كيف حالكم)"
-_THANKS_EN = r"(thanks?( you)?( (so|very) much)?|thx|ty|great,? thanks?|ok(ay)?,? thanks?)"
+_THANKS_EN = r"(thanks?( you)?( (so|very) much)?|thx|thnx|thanx|thanq|ty|tysm|great,? thanks?|ok(ay)?,? thanks?)"
 _THANKS_AR = r"(شكرا|شكرا جزيلا|شكرا لك|مشكور|يعطيك العافيه|جزاك الله خيرا)"
 _BYE_EN = r"(bye+|goodbye|see you|that'?s all|no,? that'?s (all|it))"
 _BYE_AR = r"(مع السلامه|الى اللقاء|وداعا|في امان الله)"

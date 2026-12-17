@@ -20,14 +20,21 @@ from functools import lru_cache
 
 import numpy as np
 
-from embeddings import embed_queries
+from embeddings import MODEL_NAME as EMBEDDING_MODEL, embed_queries
 from load_docs import is_arabic
 
-# Decision thresholds (tune with the calibration output, or override in .env).
+# Decision thresholds. Each embedding model has its own similarity scale, so the
+# defaults depend on the model (calibrated with `python src/router.py`).
 # MIN_SCORE: how similar the message must be to its closest example (cosine similarity).
 # MARGIN: how much closer it must be to that intent than to ANY clinic example.
-MIN_SCORE = float(os.getenv("ROUTER_MIN_SCORE", "0.84"))
-MARGIN = float(os.getenv("ROUTER_MARGIN", "0.03"))
+# Override in .env with ROUTER_MIN_SCORE / ROUTER_MARGIN.
+_CALIBRATED = {
+    "bge-m3": (0.60, 0.08),           # scores lower and more spread out
+    "multilingual-e5": (0.84, 0.03),  # scores compressed near the top
+}
+_default = next((v for k, v in _CALIBRATED.items() if k in EMBEDDING_MODEL.lower()), (0.84, 0.03))
+MIN_SCORE = float(os.getenv("ROUTER_MIN_SCORE", _default[0]))
+MARGIN = float(os.getenv("ROUTER_MARGIN", _default[1]))
 
 EXAMPLES = {
     "greeting": [
@@ -153,7 +160,7 @@ if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     messages = sys.argv[1:] or TEST_MESSAGES
-    print(f"MIN_SCORE={MIN_SCORE}  MARGIN={MARGIN}\n")
+    print(f"Embedding model: {EMBEDDING_MODEL}  MIN_SCORE={MIN_SCORE}  MARGIN={MARGIN}\n")
     for m in messages:
         r = classify(m)
         decision = "INSTANT" if route(m) else "agent"

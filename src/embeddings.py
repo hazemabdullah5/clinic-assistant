@@ -11,7 +11,10 @@ Re-run ingest.py after changing the model.
 import os
 from functools import lru_cache
 
+from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
+
+load_dotenv()  # so EMBEDDING_MODEL can be set in .env
 
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")
 
