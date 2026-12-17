@@ -21,7 +21,9 @@ from langgraph.types import Command
 from embeddings import get_model as get_embedding_model
 from llm import describe_model, get_model
 from quick_replies import quick_reply
-from retriever import get_collection, retrieve
+from load_docs import is_arabic
+from retriever import get_collection, get_document_sections, retrieve
+from router import is_emergency
 from tools import TOOLS
 
 
@@ -94,25 +96,51 @@ def _retrieved_block(question: str) -> str:
     )
 
 
+EMERGENCY_DOC = {"en": "EN-12", "ar": "AR-12"}
+
+
+@lru_cache(maxsize=2)
+def _emergency_block(lang: str) -> str:
+    sections = get_document_sections(EMERGENCY_DOC[lang])
+    return "\n\n".join(f"[{s['doc_id']}: {s['section']}]\n{s['text']}" for s in sections)
+
+
+SAFETY_ALERT = """SAFETY ALERT
+The patient's latest message may describe a medical emergency. Begin your reply by
+telling them to call 998 for an ambulance now, or go to the nearest hospital emergency
+department. Keep it short and clear. Do not offer an appointment or ask questions first.
+If it is clearly not an emergency, answer normally. The clinic's emergency guidance:
+
+{block}"""
+
+
 @dynamic_prompt
 def prompt_with_documents(request: ModelRequest) -> str:
-    """Builds the system prompt for each LLM call, adding documents for the latest message."""
+    """Builds the system prompt for each LLM call: base rules, a safety alert for
+    possible emergencies, and (with auto-retrieval) documents for the latest message."""
     latest = next(
         (m.text for m in reversed(request.state["messages"]) if m.type == "human"), ""
     )
+    prompt = system_prompt()
     if not latest:
-        return system_prompt()
-    return f"{system_prompt()}\n\nRETRIEVED DOCUMENTS\n\n{_retrieved_block(latest)}"
+        return prompt
+    if is_emergency(latest):
+        # Safety does not depend on search: the emergency section is always included.
+        print("[safety] possible emergency detected -> emergency guidance added")
+        lang = "ar" if is_arabic(latest) else "en"
+        prompt += "\n\n" + SAFETY_ALERT.format(block=_emergency_block(lang))
+    if AUTO_RETRIEVE:
+        prompt += f"\n\nRETRIEVED DOCUMENTS\n\n{_retrieved_block(latest)}"
+    return prompt
 
 
 def build_agent(checkpointer=None):
     warm_up()
-    middleware = [prompt_with_documents] if AUTO_RETRIEVE else []
     return create_agent(
         model=get_model(),
         tools=TOOLS,
-        system_prompt=None if AUTO_RETRIEVE else system_prompt(),
-        middleware=middleware + [
+        middleware=[
+            prompt_with_documents,  # rules + safety alert + retrieved documents
             # Pause before booking so a human (the patient) must approve it.
             HumanInTheLoopMiddleware(
                 interrupt_on={"book_appointment": {"allowed_decisions": ["approve", "reject"]}},

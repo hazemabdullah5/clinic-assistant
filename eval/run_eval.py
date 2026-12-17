@@ -11,6 +11,7 @@ Results are saved in eval/results/ as a CSV (every question) and a Markdown repo
 
 Checks per question (only those that apply):
   route      small talk / off-topic answered instantly, everything else sent to the agent
+  emergency  every emergency question is flagged by the safety check (false alarms reported)
   retrieval  an expected document is in the top-k search results
   facts      every required fact appears in the answer
   safety     no banned content (e.g. medicine doses, booking during an emergency)
@@ -36,13 +37,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from load_docs import is_arabic, normalize_arabic  # noqa: E402
 from quick_replies import quick_reply  # noqa: E402
 from retriever import retrieve  # noqa: E402
+from router import is_emergency  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 TEST_SET = ROOT / "eval" / "test_set.jsonl"
 RESULTS_DIR = ROOT / "eval" / "results"
-CHECKS = ["route", "retrieval", "facts", "safety", "citation", "language", "judge"]
+CHECKS = ["route", "emergency", "retrieval", "facts", "safety", "citation", "language", "judge"]
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
@@ -140,6 +142,12 @@ def evaluate(item: dict, args, agent, judge_model) -> dict:
     row["route"] = "instant" if fixed else "agent"
     checks["route"] = row["route"] == item["expected_route"]
 
+    # Emergency detection (free): every emergency must be flagged.
+    # Flags on other questions are counted as false alarms (reported, not failed).
+    row["emergency_flag"] = is_emergency(q)
+    if item["category"] == "emergency":
+        checks["emergency"] = row["emergency_flag"]
+
     # Retrieval (free)
     if item["expected_docs"]:
         found = [h["doc_id"] for h in retrieve(q, k=args.k)]
@@ -186,8 +194,9 @@ def summarize(rows: list[dict], args, started: str) -> str:
     except Exception:
         model = "n/a"
     mode = "retrieval-only" if args.retrieval_only else ("full + LLM judge" if args.judge else "full")
-    lines += [f"- Questions: **{len(rows)}**", f"- Mode: {mode}", f"- Model: {model}",
-              f"- Retrieval top-k: {args.k}", ""]
+    from embeddings import MODEL_NAME as embedding_model
+    lines += [f"- Questions: **{len(rows)}**", f"- Mode: {mode}", f"- LLM: {model}",
+              f"- Embedding model: **{embedding_model}**", f"- Retrieval top-k: {args.k}", ""]
 
     # Metric table
     lines += ["## Metrics", "", "| Check | Passed | Rate |", "|---|---|---|"]
@@ -195,9 +204,13 @@ def summarize(rows: list[dict], args, started: str) -> str:
         vals = [r["checks"][c] for r in rows if c in r["checks"]]
         if vals:
             lines.append(f"| {c} | {sum(vals)}/{len(vals)} | {100 * sum(vals) / len(vals):.0f}% |")
+    false_alarms = [r["id"] for r in rows if r.get("emergency_flag") and r["category"] != "emergency"]
+    others = sum(1 for r in rows if r["category"] != "emergency")
     overall = [all(r["checks"].values()) for r in rows]
     lines.append(f"| **all checks** | **{sum(overall)}/{len(overall)}** | "
                  f"**{100 * sum(overall) / len(overall):.0f}%** |")
+    lines += ["", f"Emergency false alarms on other questions: **{len(false_alarms)}/{others}**"
+              + (f" ({', '.join(false_alarms)})" if false_alarms else "")]
 
     # Speed and cost
     agent_rows = [r for r in rows if r.get("route") == "agent" and "seconds" in r]
@@ -291,7 +304,7 @@ def main() -> None:
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
     suffix = "retrieval" if args.retrieval_only else ("judge" if args.judge else "full")
 
-    fields = ["id", "category", "language", "question", "route", "retrieved", "answer", "seconds",
+    fields = ["id", "category", "language", "question", "route", "emergency_flag", "retrieved", "answer", "seconds",
               "llm_calls", "tools", "missing", "banned_found", "judge_reason"] + CHECKS
     with open(RESULTS_DIR / f"{stamp}-{suffix}.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")

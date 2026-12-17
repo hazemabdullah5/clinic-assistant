@@ -42,3 +42,13 @@ def retrieve(question: str, k: int = 4, lang: str | None = None) -> list[dict]:
             }
         )
     return hits
+
+
+def get_document_sections(doc_id: str) -> list[dict]:
+    """All sections of one document, in order (e.g. the emergency document EN-12)."""
+    results = get_collection().get(where={"doc_id": doc_id})
+    sections = [
+        {"doc_id": m["doc_id"], "title": m["title"], "section": m["section"], "text": t, "id": i}
+        for i, t, m in zip(results["ids"], results["documents"], results["metadatas"])
+    ]
+    return sorted(sections, key=lambda s: int(s["id"].split("#")[1]))
