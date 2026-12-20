@@ -1,0 +1,18 @@
+# Week 1: retrieval
+sentence-transformers>=3.0
+chromadb>=0.5
+pyyaml>=6.0
+
+# Week 2: agent
+langchain>=1.0
+langgraph>=1.0
+langchain-google-genai>=3.0
+python-dotenv>=1.0
+streamlit>=1.40
+
+# API + website widget
+fastapi>=0.115
+uvicorn[standard]>=0.30
+
+# Uncomment when switching to Azure OpenAI (LLM_PROVIDER=azure)
+# langchain-openai>=1.0

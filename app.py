@@ -5,6 +5,8 @@ Run from the project folder:
     streamlit run app.py
 """
 
+import hmac
+import os
 import sys
 import uuid
 from pathlib import Path
@@ -20,6 +22,22 @@ from llm import describe_model  # noqa: E402
 from quick_replies import quick_reply  # noqa: E402
 
 st.set_page_config(page_title="Ghaf Grove Clinic Assistant", page_icon="🌿")
+
+# ---- Optional demo password ------------------------------------------------
+# When deployed publicly, set DEMO_PASSWORD so strangers can't use your LLM quota.
+# Locally (no DEMO_PASSWORD set) the app opens directly.
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
+if DEMO_PASSWORD and not st.session_state.get("authenticated"):
+    st.title("🌿 Clinic Assistant · demo")
+    st.caption("Portfolio demo with a fictional clinic. Enter the demo password to continue.")
+    entered = st.text_input("Password", type="password")
+    if entered:
+        if hmac.compare_digest(entered, DEMO_PASSWORD):
+            st.session_state.authenticated = True
+            st.rerun()
+        else:
+            st.error("Wrong password.")
+    st.stop()
 
 
 @st.cache_resource(show_spinner="Loading the assistant...")

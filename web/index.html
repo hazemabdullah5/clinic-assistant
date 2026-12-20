@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghaf Grove Family Clinic (demo)</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif; color: #1f2933; background: #fbfcfb; }
+    .banner { background: #FAEEDA; color: #633806; text-align: center; font-size: 13px; padding: 8px 12px; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 18px 6vw; border-bottom: 1px solid #e3e8e6; background: #fff; }
+    .logo { font-weight: 700; font-size: 19px; color: #0F6E56; }
+    nav a { margin-left: 22px; color: #3d4a45; text-decoration: none; font-size: 15px; }
+    .hero { padding: 70px 6vw 50px; background: #E1F5EE; }
+    .hero h1 { font-size: 38px; margin: 0 0 12px; color: #04342C; max-width: 640px; }
+    .hero p { font-size: 18px; max-width: 560px; color: #085041; margin: 0 0 24px; }
+    .hero .cta { display: inline-block; background: #0F6E56; color: #fff; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 600; }
+    section { padding: 50px 6vw; }
+    h2 { margin-top: 0; color: #04342C; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+    .card { background: #fff; border: 1px solid #e3e8e6; border-radius: 12px; padding: 18px; }
+    .card h3 { margin: 0 0 6px; font-size: 16px; color: #0F6E56; }
+    .card p { margin: 0; font-size: 14px; color: #52605b; }
+    table { border-collapse: collapse; font-size: 15px; }
+    td { padding: 6px 24px 6px 0; }
+    .try { background: #fff; border: 1px dashed #5DCAA5; border-radius: 12px; padding: 18px; max-width: 640px; }
+    .try code { background: #eef1f0; padding: 2px 6px; border-radius: 4px; }
+    footer { padding: 24px 6vw; font-size: 13px; color: #6b7873; border-top: 1px solid #e3e8e6; }
+  </style>
+</head>
+<body>
+  <div class="banner">Portfolio demo: Ghaf Grove Family Clinic is a fictional clinic. Don't enter real personal or medical information.</div>
+
+  <header>
+    <div class="logo">Ghaf Grove Family Clinic</div>
+    <nav><a href="#services">Services</a><a href="#hours">Hours</a><a href="#assistant">Assistant</a></nav>
+  </header>
+
+  <div class="hero">
+    <h1>Family care on Al Reem Island</h1>
+    <p>Family medicine, pediatrics, women's health, dermatology, dental and physiotherapy, with lab, imaging and pharmacy under one roof.</p>
+    <a class="cta" href="#assistant">Ask our assistant</a>
+  </div>
+
+  <section id="services">
+    <h2>Services</h2>
+    <div class="cards">
+      <div class="card"><h3>Family medicine</h3><p>Check-ups, chronic conditions and same-day urgent slots.</p></div>
+      <div class="card"><h3>Pediatrics</h3><p>Care for children up to 16, growth checks and vaccinations.</p></div>
+      <div class="card"><h3>Women's health</h3><p>Gynecology and antenatal follow-up with female doctors.</p></div>
+      <div class="card"><h3>Telemedicine</h3><p>Video consultations every day, including public holidays.</p></div>
+    </div>
+  </section>
+
+  <section id="hours">
+    <h2>Opening hours</h2>
+    <table>
+      <tr><td>Monday to Thursday</td><td>8:00 AM – 9:00 PM</td></tr>
+      <tr><td>Friday</td><td>8:00 AM – 12:00 PM, 2:30 PM – 9:00 PM</td></tr>
+      <tr><td>Saturday</td><td>9:00 AM – 6:00 PM</td></tr>
+      <tr><td>Sunday</td><td>9:00 AM – 2:00 PM</td></tr>
+    </table>
+  </section>
+
+  <section id="assistant">
+    <h2>Virtual assistant</h2>
+    <div class="try">
+      <p>Click the green chat button at the bottom right. Try:</p>
+      <p><code>Do you accept Falcon Mutual Silver?</code> · <code>كم ساعة أصوم قبل تحليل الدهون؟</code> ·
+         <code>I'd like a dermatology appointment next week</code></p>
+      <p style="margin-bottom:0;font-size:14px;color:#52605b">This whole website is just HTML. The assistant was added with one line:
+         <code>&lt;script src=".../widget.js" defer&gt;&lt;/script&gt;</code></p>
+    </div>
+  </section>
+
+  <footer>Ghaf Grove Family Clinic · Al Reem Island, Abu Dhabi (fictional) · In an emergency call 998</footer>
+
+  <!-- The only line a clinic website needs to add the assistant: -->
+  <script src="/widget.js" defer></script>
+</body>
+</html>
